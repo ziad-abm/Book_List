@@ -1,0 +1,21 @@
+# Python & Virtual environment
+backend/venv/
+**/__pycache__/
+*.py[cod]
+*.sqlite3
+backend/db.sqlite3
+.env
+.env.*
+
+# React & Node
+frontend/node_modules/
+frontend/dist/
+
+# Uploaded local files
+backend/media/
+
+# IDE & Editors
+.vscode/
+.idea/
+.antigravity/
+.DS_Store
