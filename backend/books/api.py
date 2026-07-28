@@ -225,6 +225,7 @@ def delete_book(request, book_id: int):
 @router.post(
     "/{book_id}/image/",
     auth=JWTAuth(),
+    operation_id="upload_book_image_single",
     response={
         200: BookOutSchema,
         400: ErrorSchema,
@@ -235,6 +236,7 @@ def delete_book(request, book_id: int):
 @router.post(
     "/{book_id}/images/",
     auth=JWTAuth(),
+    operation_id="upload_book_image_plural",
     response={
         200: BookOutSchema,
         400: ErrorSchema,
