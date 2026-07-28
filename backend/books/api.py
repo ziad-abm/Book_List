@@ -9,7 +9,15 @@ import threading
 import django_rq
 from ninja.errors import HttpError
 
-from .models import Book
+from .models import Book, BookImage, UserProfile
+from .auth import (
+    JWTAuth,
+    OptionalJWTAuth,
+    get_optional_user,
+    require_role,
+    can_modify_book,
+    get_user_role,
+)
 from .tasks import import_books_from_api
 from .schemas import (
     BookCreateSchema,
@@ -26,7 +34,7 @@ _fallback_jobs = {}
 router = Router(tags=["Books"])
 
 
-@router.get("/", response=PaginatedBooksSchema)
+@router.get("/", response=PaginatedBooksSchema, auth=OptionalJWTAuth())
 def list_books(
     request,
     search: str | None = None,
@@ -37,7 +45,7 @@ def list_books(
     page: int = 1,
     page_size: int = 8,
 ):
-    books = Book.objects.all()
+    books = Book.objects.select_related("owner").prefetch_related("images").all()
 
     if search:
         books = books.filter(
@@ -92,8 +100,11 @@ def list_books(
 
 
 # Static import routes defined BEFORE /{book_id}/ to prevent route collisions
-@router.post("/import/", response=ImportResponseSchema)
+@router.post("/import/", auth=JWTAuth(), response={200: ImportResponseSchema, 403: ErrorSchema})
 def import_books(request, query: str = Query(...), limit: int = Query(10)):
+    user = request.auth
+    require_role(user, [UserProfile.ROLE_ADMIN])
+
     try:
         queue = django_rq.get_queue("default")
         job = queue.enqueue(
@@ -102,7 +113,7 @@ def import_books(request, query: str = Query(...), limit: int = Query(10)):
             limit,
         )
 
-        return {
+        return 200, {
             "message": "Import started",
             "job_id": job.id,
             "status": job.get_status(),
@@ -123,14 +134,14 @@ def import_books(request, query: str = Query(...), limit: int = Query(10)):
 
         threading.Thread(target=run_task, daemon=True).start()
 
-        return {
+        return 200, {
             "message": "Import started",
             "job_id": job_id,
             "status": "started",
         }
 
 
-@router.get("/import/{job_id}/", response=ImportJobStatusSchema)
+@router.get("/import/{job_id}/", auth=JWTAuth(), response=ImportJobStatusSchema)
 def get_import_status(request, job_id: str):
     try:
         queue = django_rq.get_queue("default")
@@ -156,25 +167,35 @@ def get_import_status(request, job_id: str):
     raise HttpError(404, "Import job not found")
 
 
-@router.get("/{book_id}/", response=BookOutSchema)
+@router.get("/{book_id}/", auth=JWTAuth(), response=BookOutSchema)
 def get_book(request, book_id: int):
-    return get_object_or_404(Book, id=book_id)
+    return get_object_or_404(Book.objects.select_related("owner").prefetch_related("images"), id=book_id)
 
 
-@router.post("/", response={201: BookOutSchema})
+@router.post("/", auth=JWTAuth(), response={201: BookOutSchema, 403: ErrorSchema})
 def create_book(request, payload: BookCreateSchema):
-    book = Book.objects.create(**payload.model_dump())
+    user = request.auth
+    require_role(user, [UserProfile.ROLE_ADMIN, UserProfile.ROLE_AUTHOR])
+
+    book_data = payload.model_dump()
+    book = Book.objects.create(**book_data, owner=user)
 
     return 201, book
 
 
-@router.patch("/{book_id}/", response=BookOutSchema)
+@router.patch("/{book_id}/", auth=JWTAuth(), response={200: BookOutSchema, 403: ErrorSchema, 404: ErrorSchema})
 def update_book(
     request,
     book_id: int,
     payload: BookUpdateSchema,
 ):
+    user = request.auth
+    require_role(user, [UserProfile.ROLE_ADMIN, UserProfile.ROLE_AUTHOR])
+
     book = get_object_or_404(Book, id=book_id)
+
+    if not can_modify_book(user, book):
+        raise HttpError(403, "Authors can only modify books they own.")
 
     update_data = payload.model_dump(exclude_unset=True)
 
@@ -183,12 +204,19 @@ def update_book(
 
     book.save()
 
-    return book
+    return 200, book
 
 
-@router.delete("/{book_id}/", response={204: None})
+@router.delete("/{book_id}/", auth=JWTAuth(), response={204: None, 403: ErrorSchema, 404: ErrorSchema})
 def delete_book(request, book_id: int):
+    user = request.auth
+    require_role(user, [UserProfile.ROLE_ADMIN, UserProfile.ROLE_AUTHOR])
+
     book = get_object_or_404(Book, id=book_id)
+
+    if not can_modify_book(user, book):
+        raise HttpError(403, "Authors can only delete books they own.")
+
     book.delete()
 
     return 204, None
@@ -196,9 +224,21 @@ def delete_book(request, book_id: int):
 
 @router.post(
     "/{book_id}/image/",
+    auth=JWTAuth(),
     response={
         200: BookOutSchema,
         400: ErrorSchema,
+        403: ErrorSchema,
+        404: ErrorSchema,
+    },
+)
+@router.post(
+    "/{book_id}/images/",
+    auth=JWTAuth(),
+    response={
+        200: BookOutSchema,
+        400: ErrorSchema,
+        403: ErrorSchema,
         404: ErrorSchema,
     },
 )
@@ -207,10 +247,16 @@ def upload_book_image(
     book_id: int,
     image: File[UploadedFile],
 ):
+    user = request.auth
+    require_role(user, [UserProfile.ROLE_ADMIN, UserProfile.ROLE_AUTHOR])
+
     try:
         book = Book.objects.get(id=book_id)
     except Book.DoesNotExist:
         return 404, {"detail": "Book not found."}
+
+    if not can_modify_book(user, book):
+        return 403, {"detail": "Authors can only modify books they own."}
 
     allowed_extensions = {".jpg", ".jpeg", ".png", ".webp"}
     extension = Path(image.name).suffix.lower()
@@ -225,9 +271,43 @@ def upload_book_image(
             "detail": "Image size must not exceed 5 MB."
         }
 
-    if book.image:
-        book.image.delete(save=False)
+    book_img = BookImage.objects.create(book=book, image=image)
 
-    book.image.save(image.name, image)
+    if not book.image:
+        book.image = book_img.image
+        book.save()
+
+    return 200, book
+
+
+@router.delete(
+    "/{book_id}/images/{image_id}/",
+    auth=JWTAuth(),
+    response={
+        200: BookOutSchema,
+        403: ErrorSchema,
+        404: ErrorSchema,
+    },
+)
+def delete_book_image(request, book_id: int, image_id: int):
+    user = request.auth
+    require_role(user, [UserProfile.ROLE_ADMIN, UserProfile.ROLE_AUTHOR])
+
+    book = get_object_or_404(Book, id=book_id)
+
+    if not can_modify_book(user, book):
+        return 403, {"detail": "Authors can only modify books they own."}
+
+    book_img = get_object_or_404(BookImage, id=image_id, book=book)
+    
+    if book.image and book.image == book_img.image:
+        book_img.image.delete(save=False)
+        book_img.delete()
+        next_img = book.images.first()
+        book.image = next_img.image if next_img else None
+        book.save()
+    else:
+        book_img.image.delete(save=False)
+        book_img.delete()
 
     return 200, book

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useMemo } from "react";
 import {
   Edit3,
   Trash2,
@@ -10,8 +10,14 @@ import {
   Loader2,
   Calendar,
   Maximize2,
+  User,
+  ShieldAlert,
+  ChevronLeft,
+  ChevronRight,
+  Image as ImageIcon,
 } from "lucide-react";
 import { getImageUrl } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 
 export default function BookCard({
   book,
@@ -21,15 +27,41 @@ export default function BookCard({
   onToggleRead,
   onImageUpload,
 }) {
+  const { canModifyBook } = useAuth();
+  const isEditable = canModifyBook(book);
+
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [cardImageIndex, setCardImageIndex] = useState(0);
   const fileInputRef = useRef(null);
 
-  const imageUrl = getImageUrl(book.image);
+  // Build unique card gallery list
+  const cardGallery = useMemo(() => {
+    const list = [];
+    if (book.image) list.push(book.image);
+    if (book.images && Array.isArray(book.images)) {
+      book.images.forEach((imgObj) => {
+        if (imgObj.image_url && !list.includes(imgObj.image_url)) {
+          list.push(imgObj.image_url);
+        }
+      });
+    }
+    return list;
+  }, [book.image, book.images]);
+
+  const activeCardImageUrl =
+    cardGallery.length > 0
+      ? getImageUrl(cardGallery[cardImageIndex % cardGallery.length])
+      : getImageUrl(book.image);
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    if (!isEditable) {
+      setUploadError("Only the book author or admin can upload cover images.");
+      return;
+    }
 
     if (file.size > 5 * 1024 * 1024) {
       setUploadError("Image size must not exceed 5 MB.");
@@ -66,9 +98,9 @@ export default function BookCard({
         onClick={() => onSelectBook && onSelectBook(book)}
         title="Click to view details"
       >
-        {imageUrl ? (
+        {activeCardImageUrl ? (
           <img
-            src={imageUrl}
+            src={activeCardImageUrl}
             alt={`Cover of ${book.title}`}
             className="book-cover-img"
             loading="lazy"
@@ -78,6 +110,43 @@ export default function BookCard({
             <BookOpen size={48} className="placeholder-icon" />
             <span className="placeholder-text">{book.title}</span>
           </div>
+        )}
+
+        {/* Gallery Carousel Arrows (Only when book contains 2 or more photos) */}
+        {cardGallery.length >= 2 && (
+          <>
+            <button
+              type="button"
+              className="card-gallery-nav btn-card-prev"
+              onClick={(e) => {
+                e.stopPropagation();
+                setCardImageIndex((prev) =>
+                  prev === 0 ? cardGallery.length - 1 : prev - 1
+                );
+              }}
+              title="Previous photo"
+            >
+              <ChevronLeft size={18} />
+            </button>
+
+            <button
+              type="button"
+              className="card-gallery-nav btn-card-next"
+              onClick={(e) => {
+                e.stopPropagation();
+                setCardImageIndex((prev) =>
+                  prev === cardGallery.length - 1 ? 0 : prev + 1
+                );
+              }}
+              title="Next photo"
+            >
+              <ChevronRight size={18} />
+            </button>
+
+            <span className="card-gallery-counter">
+              <ImageIcon size={11} /> {cardImageIndex + 1}/{cardGallery.length}
+            </span>
+          </>
         )}
 
         {/* Floating Badges on Cover */}
@@ -101,29 +170,31 @@ export default function BookCard({
           </span>
         </div>
 
-        {/* Upload Image Overlay / Button */}
-        <div className="image-upload-trigger" onClick={(e) => e.stopPropagation()}>
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileChange}
-            accept="image/jpeg,image/png,image/webp"
-            style={{ display: "none" }}
-            id={`file-input-${book.id}`}
-          />
-          <label
-            htmlFor={`file-input-${book.id}`}
-            className="btn-upload-overlay"
-            title="Change cover image"
-          >
-            {isUploading ? (
-              <Loader2 size={16} className="animate-spin" />
-            ) : (
-              <Upload size={16} />
-            )}
-            <span>{isUploading ? "Uploading..." : "Cover"}</span>
-          </label>
-        </div>
+        {/* Upload Image Overlay / Button (Only if editable) */}
+        {isEditable && (
+          <div className="image-upload-trigger" onClick={(e) => e.stopPropagation()}>
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileChange}
+              accept="image/jpeg,image/png,image/webp"
+              style={{ display: "none" }}
+              id={`file-input-${book.id}`}
+            />
+            <label
+              htmlFor={`file-input-${book.id}`}
+              className="btn-upload-overlay"
+              title="Change cover image"
+            >
+              {isUploading ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Upload size={16} />
+              )}
+              <span>{isUploading ? "Uploading..." : "Cover"}</span>
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Content Area */}
@@ -147,6 +218,14 @@ export default function BookCard({
           {book.title}
         </h3>
         <p className="book-author">by <strong>{book.author}</strong></p>
+
+        {/* Owner Tag */}
+        {book.owner_username && (
+          <div className="owner-tag" title={`Added by ${book.owner_username}`}>
+            <User size={12} />
+            <span>Owner: <strong>{book.owner_username}</strong></span>
+          </div>
+        )}
 
         {book.description && (
           <p
@@ -177,22 +256,34 @@ export default function BookCard({
               <Maximize2 size={15} />
               <span>Details</span>
             </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => onEdit(book)}
-              title="Edit book details"
-            >
-              <Edit3 size={15} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              onClick={() => onDelete(book)}
-              title="Delete this book"
-            >
-              <Trash2 size={15} />
-            </button>
+
+            {isEditable ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => onEdit(book)}
+                  title="Edit book details"
+                >
+                  <Edit3 size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => onDelete(book)}
+                  title="Delete this book"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </>
+            ) : (
+              <span
+                className="read-only-badge"
+                title="View Only (Modifiable by owner or admin)"
+              >
+                <ShieldAlert size={14} />
+              </span>
+            )}
           </div>
         </div>
       </div>
