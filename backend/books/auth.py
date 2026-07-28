@@ -111,5 +111,8 @@ def can_modify_book(user: User, book) -> bool:
     if role == UserProfile.ROLE_ADMIN:
         return True
     if role == UserProfile.ROLE_AUTHOR:
-        return book.owner_id is None or book.owner_id == user.id
+        # Authors can only modify/delete books they explicitly created/own.
+        # Imported books (owner_id is None) can only be deleted/modified by Admins!
+        return book.owner_id is not None and book.owner_id == user.id
     return False
+

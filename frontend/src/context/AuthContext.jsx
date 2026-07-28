@@ -89,14 +89,15 @@ export function AuthProvider({ children }) {
   const canManageUsers = Boolean(user && isAdmin);
 
   const canModifyBook = (book) => {
-    if (!user) return false;
+    if (!user || !book) return false;
     if (isAdmin) return true;
     if (isAuthor) {
-      if (!book.owner_id && !book.owner_username) return true;
+      if (!book.owner_id && !book.owner_username) return false; // Imported books can only be deleted/modified by Admin
       return book.owner_id === user.id || book.owner_username === user.username;
     }
     return false;
   };
+
 
   const value = {
     user,

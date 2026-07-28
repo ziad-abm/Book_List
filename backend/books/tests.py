@@ -216,7 +216,24 @@ class AuthAndRBACTestCase(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_author_cannot_delete_imported_book(self):
+        imported_book = Book.objects.create(
+            title="Imported OpenLibrary Book",
+            author="External Author",
+            category="Sci-Fi",
+            description="Imported from OpenLibrary",
+            year=2020,
+            price=15.00,
+            owner=None,
+        )
+        response = self.client.delete(
+            f"/api/books/{imported_book.id}/",
+            **self.auth_header(self.author1_token),
+        )
+        self.assertEqual(response.status_code, 403)
+
     def test_author_can_delete_own_book(self):
+
         response = self.client.delete(
             f"/api/books/{self.book_author1.id}/",
             **self.auth_header(self.author1_token),
