@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { BrowserRouter, Routes, Route, useNavigate, Link, useLocation } from "react-router-dom";
 import "./App.css";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -15,13 +15,12 @@ import RegisterPage from "./pages/RegisterPage";
 import DashboardPage from "./pages/DashboardPage";
 import UserManagementPage from "./pages/UserManagementPage";
 
-import {
-  getBooks,
-  createBook,
-  updateBook,
-  deleteBook,
-  uploadBookImage,
-} from "./services/api";
+import { useDebounce } from "./hooks/common/useDebounce";
+import { useBooks } from "./hooks/books/useBooks";
+import { useCreateBook } from "./hooks/books/useCreateBook";
+import { useUpdateBook } from "./hooks/books/useUpdateBook";
+import { useDeleteBook } from "./hooks/books/useDeleteBook";
+import { useUploadBookImage } from "./hooks/books/useUploadBookImage";
 
 import {
   CheckCircle,
@@ -37,19 +36,13 @@ function LibraryDashboard({
   setShowForm,
   editingBook,
   setEditingBook,
-  fetchTotalBooks,
 }) {
   const { user, canCreateBook } = useAuth();
   const navigate = useNavigate();
 
   // Books & Pagination state
-  const [books, setBooks] = useState([]);
-  const [pagination, setPagination] = useState({
-    page: 1,
-    pageSize: 8,
-    total: 0,
-    pages: 0,
-  });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(8);
 
   // Filter & Search states
   const [search, setSearch] = useState("");
@@ -58,78 +51,57 @@ function LibraryDashboard({
   const [isRead, setIsRead] = useState("");
   const [ordering, setOrdering] = useState("-created_at");
 
+  // Debounced search term for API queries
+  const debouncedSearch = useDebounce(search, 400);
+
   // Dynamic list of categories for filter dropdown
   const [categories, setCategories] = useState([]);
 
-  // UI States
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  // UI States for Modals
   const [deletingBook, setDeletingBook] = useState(null);
   const [selectedDetailBook, setSelectedDetailBook] = useState(null);
 
-  // Fetch books from API
-  const fetchBooks = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = {
-        page: pagination.page,
-        page_size: pagination.pageSize,
-        ordering,
-      };
+  // Construct API params object
+  const params = useMemo(() => {
+    const p = {
+      page,
+      page_size: pageSize,
+      ordering,
+    };
+    if (debouncedSearch.trim()) p.search = debouncedSearch.trim();
+    if (category) p.category = category;
+    if (year) p.year = parseInt(year, 10);
+    if (isRead !== "") p.is_read = isRead === "true";
+    return p;
+  }, [page, pageSize, ordering, debouncedSearch, category, year, isRead]);
 
-      if (search.trim()) params.search = search.trim();
-      if (category) params.category = category;
-      if (year) params.year = parseInt(year, 10);
-      if (isRead !== "") params.is_read = isRead === "true";
+  // TanStack Query for books list
+  const { data: booksData, isLoading: loading, isError } = useBooks(params);
 
-      const data = await getBooks(params);
+  // TanStack Mutations
+  const createBookMutation = useCreateBook();
+  const updateBookMutation = useUpdateBook();
+  const deleteBookMutation = useDeleteBook();
+  const uploadImageMutation = useUploadBookImage();
 
-      setBooks(data.items || []);
-      setPagination((prev) => ({
-        ...prev,
-        page: data.page,
-        pageSize: data.page_size,
-        total: data.total,
-        pages: data.pages,
-      }));
+  const books = booksData?.items || [];
+  const totalItems = booksData?.total || 0;
+  const totalPages = booksData?.pages || 0;
 
-      if (fetchTotalBooks) fetchTotalBooks();
-
-      // Update category list dynamically
-      if (data.items) {
-        const uniqueCats = Array.from(
-          new Set(data.items.map((b) => b.category).filter(Boolean))
-        );
-        setCategories((prev) => Array.from(new Set([...prev, ...uniqueCats])));
-      }
-    } catch (err) {
-      console.error("Error fetching books:", err);
-      addToast("error", "❌ Failed to load books.");
-    } finally {
-      setLoading(false);
+  // Extract categories dynamically
+  useEffect(() => {
+    if (booksData?.items) {
+      const uniqueCats = Array.from(
+        new Set(booksData.items.map((b) => b.category).filter(Boolean))
+      );
+      setCategories((prev) => Array.from(new Set([...prev, ...uniqueCats])));
     }
-  }, [
-    pagination.page,
-    pagination.pageSize,
-    search,
-    category,
-    year,
-    isRead,
-    ordering,
-    addToast,
-    fetchTotalBooks,
-  ]);
+  }, [booksData]);
 
-  // Load books on state changes
+  // Reset page to 1 when search or filters change
   useEffect(() => {
-    fetchBooks();
-  }, [fetchBooks]);
-
-  // Reset pagination page when search or filters change
-  useEffect(() => {
-    setPagination((prev) => ({ ...prev, page: 1 }));
-  }, [search, category, year, isRead, ordering]);
+    setPage(1);
+  }, [debouncedSearch, category, year, isRead, ordering]);
 
   // Reset filters handler
   const handleResetFilters = () => {
@@ -157,21 +129,26 @@ function LibraryDashboard({
       return;
     }
 
-    setSubmitting(true);
     try {
       let savedBook;
 
       if (editingBook) {
-        savedBook = await updateBook(editingBook.id, formData);
+        savedBook = await updateBookMutation.mutateAsync({
+          id: editingBook.id,
+          bookData: formData,
+        });
         addToast("success", "Book updated successfully.");
       } else {
-        savedBook = await createBook(formData);
+        savedBook = await createBookMutation.mutateAsync(formData);
         addToast("success", "Book created successfully.");
       }
 
       if (imageFile && savedBook?.id) {
         try {
-          await uploadBookImage(savedBook.id, imageFile);
+          await uploadImageMutation.mutateAsync({
+            id: savedBook.id,
+            file: imageFile,
+          });
           addToast("success", "Cover image uploaded.");
         } catch (imgErr) {
           console.error("Image upload error:", imgErr);
@@ -181,12 +158,9 @@ function LibraryDashboard({
 
       setShowForm(false);
       setEditingBook(null);
-      await fetchBooks();
     } catch (err) {
       console.error("Error saving book:", err);
       addToast("error", err.response?.data?.detail || "Failed to save book.");
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -204,17 +178,13 @@ function LibraryDashboard({
 
   // Confirm Delete
   const handleConfirmDelete = async (bookId) => {
-    setDeleting(true);
     try {
-      await deleteBook(bookId);
+      await deleteBookMutation.mutateAsync(bookId);
       addToast("success", "Book deleted successfully.");
       setDeletingBook(null);
-      await fetchBooks();
     } catch (err) {
       console.error("Error deleting book:", err);
       addToast("error", err.response?.data?.detail || "Failed to delete book.");
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -226,10 +196,10 @@ function LibraryDashboard({
       return;
     }
     try {
-      const updated = await updateBook(book.id, { is_read: !book.is_read });
-      setBooks((prev) =>
-        prev.map((b) => (b.id === book.id ? { ...b, is_read: updated.is_read } : b))
-      );
+      const updated = await updateBookMutation.mutateAsync({
+        id: book.id,
+        bookData: { is_read: !book.is_read },
+      });
       addToast(
         "success",
         `Book marked as ${updated.is_read ? "read" : "unread"}.`
@@ -243,10 +213,7 @@ function LibraryDashboard({
   // Standalone Image Upload on Card
   const handleCardImageUpload = async (bookId, file) => {
     try {
-      const updatedBook = await uploadBookImage(bookId, file);
-      setBooks((prev) =>
-        prev.map((b) => (b.id === bookId ? { ...b, image: updatedBook.image } : b))
-      );
+      await uploadImageMutation.mutateAsync({ id: bookId, file });
       addToast("success", "New cover image saved.");
     } catch (err) {
       console.error("Card image upload failed:", err);
@@ -254,6 +221,8 @@ function LibraryDashboard({
       throw err;
     }
   };
+
+  const isSubmitting = createBookMutation.isPending || updateBookMutation.isPending;
 
   return (
     <>
@@ -269,7 +238,6 @@ function LibraryDashboard({
           </div>
         )}
 
-
         {/* Form Section */}
         {showForm && (
           <section className="form-section-wrapper">
@@ -280,7 +248,7 @@ function LibraryDashboard({
                 setShowForm(false);
                 setEditingBook(null);
               }}
-              isSubmitting={submitting}
+              isSubmitting={isSubmitting}
             />
           </section>
         )}
@@ -316,6 +284,12 @@ function LibraryDashboard({
                   </div>
                 </div>
               ))}
+            </div>
+          ) : isError ? (
+            <div className="empty-state-card">
+              <BookOpen size={64} className="empty-icon text-rose-400" />
+              <h3>Failed to Load Books</h3>
+              <p>There was an error communicating with the server. Please try again.</p>
             </div>
           ) : books.length === 0 ? (
             <div className="empty-state-card">
@@ -367,16 +341,15 @@ function LibraryDashboard({
 
         {/* Pagination Controls */}
         <Pagination
-          currentPage={pagination.page}
-          totalPages={pagination.pages}
-          totalItems={pagination.total}
-          pageSize={pagination.pageSize}
-          onPageChange={(newPage) =>
-            setPagination((prev) => ({ ...prev, page: newPage }))
-          }
-          onPageSizeChange={(newSize) =>
-            setPagination((prev) => ({ ...prev, pageSize: newSize, page: 1 }))
-          }
+          currentPage={page}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPageChange={(newPage) => setPage(newPage)}
+          onPageSizeChange={(newSize) => {
+            setPageSize(newSize);
+            setPage(1);
+          }}
         />
       </main>
 
@@ -391,14 +364,9 @@ function LibraryDashboard({
           onToggleRead={handleToggleRead}
           onBookUpdated={(updatedBook) => {
             setSelectedDetailBook(updatedBook);
-            setBooks((prev) =>
-              prev.map((b) => (b.id === updatedBook.id ? updatedBook : b))
-            );
-            fetchBooks();
           }}
         />
       )}
-
 
       {/* Delete Confirmation Modal */}
       <ConfirmDeleteModal
@@ -406,46 +374,36 @@ function LibraryDashboard({
         book={deletingBook}
         onConfirm={handleConfirmDelete}
         onClose={() => setDeletingBook(null)}
-        isDeleting={deleting}
+        isDeleting={deleteBookMutation.isPending}
       />
     </>
   );
 }
 
 function MainApp() {
-  const { user, canCreateBook } = useAuth();
+  const { canCreateBook } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
   // Notification Toast system
   const [toasts, setToasts] = useState([]);
-  const [totalBooks, setTotalBooks] = useState(0);
 
   // Global Add Form & Import Modal states
   const [showForm, setShowForm] = useState(false);
   const [editingBook, setEditingBook] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
 
-  const fetchTotalBooks = useCallback(async () => {
-    try {
-      const data = await getBooks({ page_size: 1 });
-      setTotalBooks(data.total || 0);
-    } catch (err) {
-      console.error("Error fetching total books count:", err);
-    }
-  }, []);
+  // TanStack Query for Navbar total count badge
+  const { data: totalBooksData } = useBooks({ page_size: 1 });
+  const totalBooks = totalBooksData?.total || 0;
 
-  useEffect(() => {
-    fetchTotalBooks();
-  }, [fetchTotalBooks]);
-
-  const addToast = useCallback((type, message) => {
+  const addToast = (type, message) => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, type, message }]);
     setTimeout(() => {
       removeToast(id);
     }, 4000);
-  }, []);
+  };
 
   const removeToast = (id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -509,7 +467,6 @@ function MainApp() {
               setShowForm={setShowForm}
               editingBook={editingBook}
               setEditingBook={setEditingBook}
-              fetchTotalBooks={fetchTotalBooks}
             />
           }
         />
@@ -528,7 +485,6 @@ function MainApp() {
             "success",
             `✅ ${result.imported} book(s) imported successfully from OpenLibrary!`
           );
-          fetchTotalBooks();
         }}
       />
     </div>

@@ -1,66 +1,39 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { LogOut, Sparkles } from "lucide-react";
-import { loginUser, registerUser, getMeUser } from "../services/api";
+import { LogOut } from "lucide-react";
+import { useCurrentUser } from "../hooks/auth/useCurrentUser";
+import { useLogin } from "../hooks/auth/useLogin";
+import { useRegister } from "../hooks/auth/useRegister";
+import { useLogout } from "../hooks/auth/useLogout";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem("token") || null);
-  const [loading, setLoading] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const { data: user, isLoading: loading, refetch: checkAuth } = useCurrentUser();
+  const loginMutation = useLogin();
+  const registerMutation = useRegister();
+  const performLogout = useLogout();
 
-  // Check auth session on startup
-  const checkAuth = useCallback(async () => {
-    const savedToken = localStorage.getItem("token");
-    if (!savedToken) {
-      setUser(null);
-      setToken(null);
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const userData = await getMeUser();
-      setUser(userData);
-      setToken(savedToken);
-    } catch (err) {
-      console.warn("Session expired or invalid token:", err);
-      localStorage.removeItem("token");
-      setUser(null);
-      setToken(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const token = localStorage.getItem("token");
 
   useEffect(() => {
-    checkAuth();
-
     const handleAuthExpired = () => {
-      setUser(null);
-      setToken(null);
+      performLogout();
     };
 
     window.addEventListener("auth-expired", handleAuthExpired);
     return () => window.removeEventListener("auth-expired", handleAuthExpired);
-  }, [checkAuth]);
+  }, [performLogout]);
 
   // Login action
   const login = async (username, password) => {
-    const data = await loginUser({ username, password });
-    localStorage.setItem("token", data.access_token);
-    setToken(data.access_token);
-    setUser(data.user);
+    const data = await loginMutation.mutateAsync({ username, password });
     return data.user;
   };
 
   // Register action
   const register = async (userData) => {
-    const data = await registerUser(userData);
-    localStorage.setItem("token", data.access_token);
-    setToken(data.access_token);
-    setUser(data.user);
+    const data = await registerMutation.mutateAsync(userData);
     return data.user;
   };
 
@@ -69,14 +42,11 @@ export function AuthProvider({ children }) {
     setIsLoggingOut(true);
 
     setTimeout(() => {
-      localStorage.removeItem("token");
-      setToken(null);
-      setUser(null);
-
+      performLogout();
       // Perform a clean refresh & return to initial home page
       window.location.href = "/";
     }, 900);
-  }, []);
+  }, [performLogout]);
 
   // Role permissions
   const role = user?.role || "user";
@@ -98,9 +68,8 @@ export function AuthProvider({ children }) {
     return false;
   };
 
-
   const value = {
-    user,
+    user: user || null,
     token,
     role,
     loading,

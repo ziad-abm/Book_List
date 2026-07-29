@@ -17,8 +17,11 @@ import {
   Image as ImageIcon,
   Loader2,
 } from "lucide-react";
-import { getImageUrl, uploadBookImage, deleteBookImage } from "../services/api";
+import { getImageUrl } from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import { useBook } from "../hooks/books/useBook";
+import { useUploadBookImage } from "../hooks/books/useUploadBookImage";
+import { useDeleteBookImage } from "../hooks/books/useDeleteBookImage";
 
 export default function BookDetailsModal({
   isOpen,
@@ -32,19 +35,21 @@ export default function BookDetailsModal({
   const fileInputRef = useRef(null);
   const { canModifyBook } = useAuth();
 
-  const [book, setBook] = useState(initialBook);
+  const { data: fetchedBook } = useBook(initialBook?.id);
+  const book = fetchedBook || initialBook;
+
+  const uploadImageMutation = useUploadBookImage();
+  const deleteImageMutation = useDeleteBookImage();
+
   const [activeIndex, setActiveIndex] = useState(0);
   const [pendingPhotoFile, setPendingPhotoFile] = useState(null);
   const [pendingPhotoPreview, setPendingPhotoPreview] = useState(null);
-  const [uploading, setUploading] = useState(false);
-  const [deletingImage, setDeletingImage] = useState(false);
 
   useEffect(() => {
-    setBook(initialBook);
     setActiveIndex(0);
     setPendingPhotoFile(null);
     setPendingPhotoPreview(null);
-  }, [initialBook]);
+  }, [initialBook?.id]);
 
   // Clean up object URL when pending photo changes or modal unmounts
   useEffect(() => {
@@ -152,10 +157,11 @@ export default function BookDetailsModal({
   const handleSavePendingPhoto = async () => {
     if (!pendingPhotoFile) return;
 
-    setUploading(true);
     try {
-      const updatedBook = await uploadBookImage(book.id, pendingPhotoFile);
-      setBook(updatedBook);
+      const updatedBook = await uploadImageMutation.mutateAsync({
+        id: book.id,
+        file: pendingPhotoFile,
+      });
       if (onBookUpdated) onBookUpdated(updatedBook);
 
       if (pendingPhotoPreview) {
@@ -169,8 +175,6 @@ export default function BookDetailsModal({
     } catch (err) {
       console.error("Gallery upload error:", err);
       alert(err.response?.data?.detail || "Failed to save photo.");
-    } finally {
-      setUploading(false);
     }
   };
 
@@ -184,18 +188,20 @@ export default function BookDetailsModal({
       return;
     }
 
-    setDeletingImage(true);
     try {
-      const updatedBook = await deleteBookImage(book.id, currentImgObj.id);
-      setBook(updatedBook);
+      const updatedBook = await deleteImageMutation.mutateAsync({
+        bookId: book.id,
+        imageId: currentImgObj.id,
+      });
       if (onBookUpdated) onBookUpdated(updatedBook);
     } catch (err) {
       console.error("Gallery delete error:", err);
       alert(err.response?.data?.detail || "Failed to delete gallery image.");
-    } finally {
-      setDeletingImage(false);
     }
   };
+
+  const uploading = uploadImageMutation.isPending;
+  const deletingImage = deleteImageMutation.isPending;
 
   return (
     <div className="custom-modal-backdrop" onClick={handleBackdropClick}>
@@ -236,7 +242,7 @@ export default function BookDetailsModal({
                   </div>
                 )}
 
-                {/* Gallery Carousel Arrows (only when not previewing unsaved photo) */}
+                {/* Gallery Carousel Arrows */}
                 {gallery.length > 1 && !pendingPhotoFile && (
                   <>
                     <button
@@ -301,7 +307,6 @@ export default function BookDetailsModal({
                         )}
                       </>
                     ) : (
-                      /* SAVE & CANCEL BUTTONS (APPMAP ONLY WHEN ADDING A PHOTO) */
                       <div className="pending-photo-actions-row">
                         <button
                           type="button"
@@ -332,7 +337,7 @@ export default function BookDetailsModal({
                   </div>
                 )}
 
-                {/* Hidden File Input for Image Upload */}
+                {/* Hidden File Input */}
                 <input
                   ref={fileInputRef}
                   type="file"

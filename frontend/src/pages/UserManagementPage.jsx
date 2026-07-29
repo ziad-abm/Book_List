@@ -1,16 +1,20 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Users, UserPlus, Trash2, Shield, ArrowLeft, Crown, CheckCircle } from "lucide-react";
-import { getUsers, createUser, updateUser, deleteUser } from "../services/api";
+import { Users, UserPlus, Trash2, ArrowLeft, Crown } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useUsers } from "../hooks/users/useUsers";
+import { useCreateUser } from "../hooks/users/useCreateUser";
+import { useUpdateUser } from "../hooks/users/useUpdateUser";
+import { useDeleteUser } from "../hooks/users/useDeleteUser";
 
 export default function UserManagementPage({ addToast }) {
   const { user: currentUser, isAdmin } = useAuth();
   const navigate = useNavigate();
 
-  const [usersList, setUsersList] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState("");
+  const { data: usersList = [], isLoading, isError } = useUsers();
+  const createUserMutation = useCreateUser();
+  const updateUserMutation = useUpdateUser();
+  const deleteUserMutation = useDeleteUser();
 
   // Create User Form State
   const [showAddUser, setShowAddUser] = useState(false);
@@ -18,22 +22,6 @@ export default function UserManagementPage({ addToast }) {
   const [newPassword, setNewPassword] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newRole, setNewRole] = useState("user");
-  const [creating, setCreating] = useState(false);
-
-  const fetchUsers = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg("");
-    try {
-      const data = await getUsers();
-      setUsersList(data || []);
-    } catch (err) {
-      console.error(err);
-      setErrorMsg("Failed to load user management records.");
-      if (addToast) addToast("error", "Access denied or failed to load users.");
-    } finally {
-      setLoading(false);
-    }
-  }, [addToast]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -43,19 +31,14 @@ export default function UserManagementPage({ addToast }) {
     if (!isAdmin) {
       if (addToast) addToast("error", "Access denied. Admin permissions required.");
       navigate("/");
-      return;
     }
-    fetchUsers();
-  }, [currentUser, isAdmin, navigate, fetchUsers, addToast]);
+  }, [currentUser, isAdmin, navigate, addToast]);
 
   if (!isAdmin) return null;
 
   const handleRoleChange = async (userId, targetRole) => {
     try {
-      const updated = await updateUser(userId, { role: targetRole });
-      setUsersList((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, role: updated.role } : u))
-      );
+      await updateUserMutation.mutateAsync({ id: userId, userData: { role: targetRole } });
       if (addToast) addToast("success", `Role updated to ${targetRole.toUpperCase()}`);
     } catch (err) {
       console.error(err);
@@ -67,9 +50,8 @@ export default function UserManagementPage({ addToast }) {
     e.preventDefault();
     if (!newUsername || !newPassword) return;
 
-    setCreating(true);
     try {
-      await createUser({
+      await createUserMutation.mutateAsync({
         username: newUsername,
         password: newPassword,
         email: newEmail,
@@ -81,12 +63,9 @@ export default function UserManagementPage({ addToast }) {
       setNewEmail("");
       setNewRole("user");
       setShowAddUser(false);
-      await fetchUsers();
     } catch (err) {
       console.error(err);
       if (addToast) addToast("error", err.response?.data?.detail || "Failed to create user.");
-    } finally {
-      setCreating(false);
     }
   };
 
@@ -101,9 +80,8 @@ export default function UserManagementPage({ addToast }) {
     }
 
     try {
-      await deleteUser(userToDelete.id);
+      await deleteUserMutation.mutateAsync(userToDelete.id);
       if (addToast) addToast("success", `User ${userToDelete.username} deleted.`);
-      setUsersList((prev) => prev.filter((u) => u.id !== userToDelete.id));
     } catch (err) {
       console.error(err);
       if (addToast) addToast("error", err.response?.data?.detail || "Failed to delete user.");
@@ -201,18 +179,24 @@ export default function UserManagementPage({ addToast }) {
             >
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={creating}>
-              {creating ? "Creating..." : "Save User Account"}
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={createUserMutation.isPending}
+            >
+              {createUserMutation.isPending ? "Creating..." : "Save User Account"}
             </button>
           </div>
         </form>
       )}
 
-      {errorMsg && <div className="auth-error-alert mt-4">{errorMsg}</div>}
+      {isError && (
+        <div className="auth-error-alert mt-4">Failed to load user management records.</div>
+      )}
 
       {/* User Table Card */}
       <div className="user-table-card mt-6">
-        {loading ? (
+        {isLoading ? (
           <div className="p-12 text-center text-slate-400">Loading user accounts...</div>
         ) : (
           <div className="table-responsive">
@@ -242,6 +226,7 @@ export default function UserManagementPage({ addToast }) {
                         className={`role-select role-${u.role}`}
                         value={u.role}
                         onChange={(e) => handleRoleChange(u.id, e.target.value)}
+                        disabled={updateUserMutation.isPending}
                       >
                         <option value="user">User</option>
                         <option value="author">Author</option>
@@ -258,7 +243,7 @@ export default function UserManagementPage({ addToast }) {
                       <button
                         className="btn btn-ghost btn-sm text-rose-400 hover:text-rose-300"
                         onClick={() => handleDeleteUser(u)}
-                        disabled={u.id === currentUser?.id}
+                        disabled={u.id === currentUser?.id || deleteUserMutation.isPending}
                         title={u.id === currentUser?.id ? "Cannot delete yourself" : "Delete user"}
                       >
                         <Trash2 size={16} />

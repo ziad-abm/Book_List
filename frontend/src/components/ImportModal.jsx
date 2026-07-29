@@ -1,15 +1,17 @@
 import React, { useState, useEffect, useRef } from "react";
 import { DownloadCloud, X, Loader2, CheckCircle2 } from "lucide-react";
-import { importBooks, getImportStatus } from "../services/api";
+import { useImportBooks } from "../hooks/books/useImportBooks";
+import { useImportStatus } from "../hooks/books/useImportStatus";
 
 export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
   const [query, setQuery] = useState("Python");
   const [limit, setLimit] = useState(10);
-  const [loading, setLoading] = useState(false);
-  const [jobStatus, setJobStatus] = useState(null);
+  const [activeJobId, setActiveJobId] = useState(null);
   const [error, setError] = useState("");
   const dialogRef = useRef(null);
-  const pollIntervalRef = useRef(null);
+
+  const importBooksMutation = useImportBooks();
+  const { data: jobStatus } = useImportStatus(activeJobId);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -24,15 +26,15 @@ export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
   }, [isOpen]);
 
   useEffect(() => {
-    return () => {
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-    };
-  }, []);
+    if (jobStatus?.status === "finished" && jobStatus?.result) {
+      if (onImportSuccess) {
+        onImportSuccess(jobStatus.result);
+      }
+    }
+  }, [jobStatus, onImportSuccess]);
 
   const resetState = () => {
-    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-    setLoading(false);
-    setJobStatus(null);
+    setActiveJobId(null);
     setError("");
   };
 
@@ -44,42 +46,19 @@ export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
     }
 
     setError("");
-    setLoading(true);
-    setJobStatus(null);
-
     try {
-      const res = await importBooks(query.trim(), limit);
-      const jobId = res.job_id;
-
-      setJobStatus({ id: jobId, status: res.status, result: null });
-
-      pollIntervalRef.current = setInterval(async () => {
-        try {
-          const statusRes = await getImportStatus(jobId);
-          setJobStatus({
-            id: statusRes.job_id,
-            status: statusRes.status,
-            result: statusRes.result,
-          });
-
-          if (statusRes.status === "finished" || statusRes.status === "failed") {
-            clearInterval(pollIntervalRef.current);
-            setLoading(false);
-
-            if (statusRes.status === "finished" && statusRes.result) {
-              onImportSuccess(statusRes.result);
-            }
-          }
-        } catch (pollErr) {
-          console.error("Polling error:", pollErr);
-        }
-      }, 1000);
+      const res = await importBooksMutation.mutateAsync({
+        query: query.trim(),
+        limit,
+      });
+      setActiveJobId(res.job_id);
     } catch (err) {
       console.error("Import error:", err);
       setError("Failed to launch import task.");
-      setLoading(false);
     }
   };
+
+  const isPending = importBooksMutation.isPending || (activeJobId && jobStatus?.status !== "finished" && jobStatus?.status !== "failed");
 
   if (!isOpen) return null;
 
@@ -88,10 +67,10 @@ export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
       ref={dialogRef}
       className="modal-dialog"
       onClick={(e) => {
-        if (e.target === dialogRef.current && !loading) onClose();
+        if (e.target === dialogRef.current && !isPending) onClose();
       }}
       onCancel={() => {
-        if (!loading) onClose();
+        if (!isPending) onClose();
       }}
     >
       <div className="modal-content">
@@ -104,7 +83,7 @@ export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
             type="button"
             className="btn-modal-close"
             onClick={onClose}
-            disabled={loading}
+            disabled={isPending}
           >
             <X size={18} />
           </button>
@@ -127,7 +106,7 @@ export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
                 placeholder="e.g. Python, Science Fiction, Tolkien..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                disabled={loading}
+                disabled={isPending}
               />
             </div>
 
@@ -138,7 +117,7 @@ export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
                 className="select-input"
                 value={limit}
                 onChange={(e) => setLimit(Number(e.target.value))}
-                disabled={loading}
+                disabled={isPending}
               >
                 <option value={5}>5 books</option>
                 <option value={10}>10 books</option>
@@ -148,22 +127,22 @@ export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
 
             {error && <p className="error-text mt-2">{error}</p>}
 
-            {!jobStatus && (
+            {!activeJobId && (
               <div className="modal-footer">
                 <button
                   type="button"
                   className="btn btn-ghost"
                   onClick={onClose}
-                  disabled={loading}
+                  disabled={isPending}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={loading}
+                  disabled={isPending}
                 >
-                  {loading ? (
+                  {isPending ? (
                     <>
                       <Loader2 size={16} className="animate-spin" />
                       <span>Launching...</span>
@@ -180,28 +159,28 @@ export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
           </form>
 
           {/* Job Status Live Feedback */}
-          {jobStatus && (
+          {activeJobId && (
             <div className="job-status-card">
               <div className="job-status-header">
                 <span className="job-id-text">
-                  Job ID: <code>{jobStatus.id.slice(0, 8)}...</code>
+                  Job ID: <code>{activeJobId.slice(0, 8)}...</code>
                 </span>
-                <span className={`status-badge status-${jobStatus.status}`}>
-                  {jobStatus.status === "queued" && "Queued ⏳"}
-                  {(jobStatus.status === "started" || jobStatus.status === "running") && "In Progress 🔄"}
-                  {jobStatus.status === "finished" && "Finished ✅"}
-                  {jobStatus.status === "failed" && "Failed ❌"}
+                <span className={`status-badge status-${jobStatus?.status || "queued"}`}>
+                  {(!jobStatus || jobStatus.status === "queued") && "Queued ⏳"}
+                  {(jobStatus?.status === "started" || jobStatus?.status === "running") && "In Progress 🔄"}
+                  {jobStatus?.status === "finished" && "Finished ✅"}
+                  {jobStatus?.status === "failed" && "Failed ❌"}
                 </span>
               </div>
 
-              {loading && (
+              {isPending && (
                 <div className="job-progress-row">
                   <Loader2 size={18} className="animate-spin text-accent" />
                   <span>Asynchronous processing by RQ worker...</span>
                 </div>
               )}
 
-              {jobStatus.status === "finished" && jobStatus.result && (
+              {jobStatus?.status === "finished" && jobStatus.result && (
                 <div className="job-result-box">
                   <CheckCircle2 size={20} className="text-success" />
                   <div>
@@ -213,7 +192,7 @@ export default function ImportModal({ isOpen, onClose, onImportSuccess }) {
                 </div>
               )}
 
-              {jobStatus.status === "finished" && (
+              {jobStatus?.status === "finished" && (
                 <div className="modal-footer mt-4">
                   <button
                     type="button"

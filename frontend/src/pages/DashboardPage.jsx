@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   BookOpen,
@@ -7,34 +7,22 @@ import {
   TrendingUp,
   Users,
   Shield,
-  DownloadCloud,
   ArrowLeft,
   Crown,
   Sparkles,
-  BarChart3,
   UserCheck,
   BookMarked,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { getBooks, getUsers } from "../services/api";
+import { useBooks } from "../hooks/books/useBooks";
+import { useUsers } from "../hooks/users/useUsers";
 
 export default function DashboardPage({ addToast }) {
   const { user, isAdmin } = useAuth();
   const navigate = useNavigate();
 
-  const [booksStats, setBooksStats] = useState({
-    total: 0,
-    readCount: 0,
-    categoriesCount: 0,
-    totalPrice: 0,
-  });
-  const [userStats, setUserStats] = useState({
-    totalUsers: 0,
-    adminsCount: 0,
-    authorsCount: 0,
-    regularUsersCount: 0,
-  });
-  const [loading, setLoading] = useState(true);
+  const { data: booksData, isLoading: isBooksLoading } = useBooks({ page_size: 100 });
+  const { data: usersList, isLoading: isUsersLoading } = useUsers();
 
   useEffect(() => {
     if (!user) {
@@ -44,46 +32,34 @@ export default function DashboardPage({ addToast }) {
     if (!isAdmin) {
       if (addToast) addToast("error", "Access denied. Admin permissions required.");
       navigate("/");
-      return;
     }
-
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const [booksData, usersData] = await Promise.all([
-          getBooks({ page_size: 100 }),
-          getUsers(),
-        ]);
-
-        const items = booksData.items || [];
-        const readCount = items.filter((b) => b.is_read).length;
-        const categories = Array.from(new Set(items.map((b) => b.category).filter(Boolean)));
-        const totalPrice = items.reduce((acc, b) => acc + Number(b.price || 0), 0);
-
-        setBooksStats({
-          total: booksData.total || items.length,
-          readCount,
-          categoriesCount: categories.length || 1,
-          totalPrice,
-        });
-
-        const usersList = usersData || [];
-        setUserStats({
-          totalUsers: usersList.length,
-          adminsCount: usersList.filter((u) => u.role === "admin").length,
-          authorsCount: usersList.filter((u) => u.role === "author").length,
-          regularUsersCount: usersList.filter((u) => u.role === "user").length,
-        });
-      } catch (err) {
-        console.error("Dashboard fetch error:", err);
-        if (addToast) addToast("error", "Failed to load dashboard metrics.");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchData();
   }, [user, isAdmin, navigate, addToast]);
+
+  const booksStats = useMemo(() => {
+    const items = booksData?.items || [];
+    const readCount = items.filter((b) => b.is_read).length;
+    const categories = Array.from(new Set(items.map((b) => b.category).filter(Boolean)));
+    const totalPrice = items.reduce((acc, b) => acc + Number(b.price || 0), 0);
+
+    return {
+      total: booksData?.total || items.length,
+      readCount,
+      categoriesCount: categories.length || 0,
+      totalPrice,
+    };
+  }, [booksData]);
+
+  const userStats = useMemo(() => {
+    const list = usersList || [];
+    return {
+      totalUsers: list.length,
+      adminsCount: list.filter((u) => u.role === "admin").length,
+      authorsCount: list.filter((u) => u.role === "author").length,
+      regularUsersCount: list.filter((u) => u.role === "user").length,
+    };
+  }, [usersList]);
+
+  const loading = isBooksLoading || isUsersLoading;
 
   if (!isAdmin) return null;
 
