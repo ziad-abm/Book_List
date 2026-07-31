@@ -5,10 +5,22 @@ import dj_database_url
 # Base directory
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load local .env file if it exists
+env_path = BASE_DIR / ".env"
+if env_path.exists():
+    with open(env_path) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip("'\""))
+
 # SECURITY
 SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-development-secret-key")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 
 DEBUG = os.getenv("DEBUG", "True").lower() == "true"
+
 
 ALLOWED_HOSTS = [
     host.strip()
