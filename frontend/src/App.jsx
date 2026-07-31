@@ -14,6 +14,8 @@ import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import DashboardPage from "./pages/DashboardPage";
 import UserManagementPage from "./pages/UserManagementPage";
+import AIAssistantPage from "./pages/AIAssistantPage";
+
 
 import { useDebounce } from "./hooks/common/useDebounce";
 import { useBooks } from "./hooks/books/useBooks";
@@ -472,8 +474,10 @@ function MainApp() {
         />
         <Route path="/dashboard" element={<DashboardPage addToast={addToast} />} />
         <Route path="/users" element={<UserManagementPage addToast={addToast} />} />
+        <Route path="/assistant" element={<AIAssistantPage />} />
         <Route path="/login" element={<LoginPage addToast={addToast} />} />
         <Route path="/register" element={<RegisterPage addToast={addToast} />} />
+
       </Routes>
 
       {/* GLOBAL IMPORT API MODAL AVAILABLE ON ALL ROUTES */}

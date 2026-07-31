@@ -19,6 +19,7 @@ from .auth import (
     get_user_role,
 )
 from .tasks import import_books_from_api
+from .services.assistant import get_assistant_response
 from .schemas import (
     BookCreateSchema,
     BookOutSchema,
@@ -27,6 +28,8 @@ from .schemas import (
     PaginatedBooksSchema,
     ImportResponseSchema,
     ImportJobStatusSchema,
+    AIChatRequestSchema,
+    AIChatResponseSchema,
 )
 
 _fallback_jobs = {}
@@ -313,3 +316,22 @@ def delete_book_image(request, book_id: int, image_id: int):
         book_img.delete()
 
     return 200, book
+
+
+@router.post(
+    "/ai/chat/",
+    operation_id="ai_chat_slash",
+    response={200: AIChatResponseSchema, 400: ErrorSchema},
+)
+@router.post(
+    "/ai/chat",
+    operation_id="ai_chat",
+    response={200: AIChatResponseSchema, 400: ErrorSchema},
+)
+def ai_chat(request, payload: AIChatRequestSchema):
+    message = payload.message
+    if not message or not message.strip():
+        return 400, {"detail": "Message is required."}
+
+    answer = get_assistant_response(message)
+    return 200, {"answer": answer}

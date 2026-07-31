@@ -1,6 +1,7 @@
 import React from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { BookOpen, Plus, Library, DownloadCloud, Users, LogIn, LogOut, Shield, LayoutDashboard } from "lucide-react";
+import { BookOpen, Plus, Library, DownloadCloud, Users, LogIn, LogOut, Shield, LayoutDashboard, Bot } from "lucide-react";
+
 import { useAuth } from "../context/AuthContext";
 
 export default function Navbar({
@@ -86,8 +87,19 @@ export default function Navbar({
             </div>
           )}
 
+          {/* AI Assistant Link */}
+          <Link
+            to="/assistant"
+            className={`btn btn-secondary ${location.pathname === "/assistant" ? "active" : ""}`}
+            title="AI Library Assistant"
+          >
+            <Bot size={17} className="text-amber-400" />
+            <span>AI Assistant</span>
+          </Link>
+
           {/* Admin Only: Import API */}
           {canImportBooks && (
+
             <button
               className="btn btn-secondary btn-import"
               onClick={onOpenImportModal}

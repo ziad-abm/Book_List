@@ -132,3 +132,13 @@ class ImportJobStatusSchema(Schema):
     job_id: str
     status: str
     result: dict | None = None
+
+
+# --- AI Assistant Schemas ---
+
+class AIChatRequestSchema(Schema):
+    message: str
+
+
+class AIChatResponseSchema(Schema):
+    answer: str

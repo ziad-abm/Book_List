@@ -148,4 +148,11 @@ export const getImageUrl = (imagePath) => {
   return `${MEDIA_BASE_URL}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
 };
 
+export const askAssistant = async (message) => {
+  const response = await api.post("/books/ai/chat", { message });
+  return response.data;
+};
+
 export default api;
+
+

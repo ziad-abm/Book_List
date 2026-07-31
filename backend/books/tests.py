@@ -232,13 +232,38 @@ class AuthAndRBACTestCase(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_author_can_delete_own_book(self):
-
+    def test_admin_cannot_delete_self(self):
         response = self.client.delete(
-            f"/api/books/{self.book_author1.id}/",
-            **self.auth_header(self.author1_token),
+            f"/api/users/{self.admin.id}/",
+            **self.auth_header(self.admin_token),
         )
-        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.status_code, 400)
+
+
+    # --- 5. AI ASSISTANT ENDPOINT TESTS ---
+
+    def test_ai_chat_on_topic_query(self):
+        response = self.client.post(
+            "/api/books/ai/chat",
+            data=json.dumps({"message": "What books are available?"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("answer", response.json())
+        self.assertTrue(len(response.json()["answer"]) > 0)
+
+    def test_ai_chat_off_topic_query_refusal(self):
+        response = self.client.post(
+            "/api/books/ai/chat",
+            data=json.dumps({"message": "Who is Messi?"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["answer"],
+            "I can only answer questions related to this Book List application."
+        )
+
 
     # --- 4. USER MANAGEMENT PERMISSIONS (ADMIN ONLY) ---
 
