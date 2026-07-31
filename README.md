@@ -1,14 +1,24 @@
 # 📚 Book List - Library Management System
 
-A modern, full-stack **Library Management Web Application** built with **React (Vite)**, **Django Ninja**, and **Redis/RQ Background Workers**.
+A modern, full-stack **Library Management Web Application** built with **React (Vite)**, **TanStack Query (React Query)**, **Django Ninja**, **Google Gemini API**, and **Redis/RQ Background Workers**.
 
-Featuring Role-Based Access Control (RBAC), JWT Authentication, Multi-Image Book Gallery with Carousels, Asynchronous OpenLibrary API Import, Admin System Dashboard, and User Management.
+Featuring Role-Based Access Control (RBAC), JWT Authentication, AI Assistant powered by Google Gemini API, Multi-Image Book Gallery with Carousels, Asynchronous OpenLibrary API Import, Admin System Dashboard, and User Management.
 
 ---
 
 ## 🌟 Key Features
 
 - 📖 **Complete CRUD Operations**: Create, view, edit, and delete books seamlessly.
+- 🤖 **AI Library Assistant (Google Gemini API)**:
+  - Floating bottom-right chat widget with welcome screen and 4 interactive suggestion cards.
+  - Answers questions about books, authors, categories, prices, read status, user roles, and OpenLibrary imports.
+  - Analyzes live Django ORM database context to generate dynamic responses.
+  - Strict domain boundary enforcement with exact refusal for off-topic questions.
+  - Intelligent local fallback engine for rate-limited free tier keys.
+  - JWT Authentication required to chat.
+- ⚡ **TanStack Query (React Query) Integration**:
+  - Clean custom hook structure (`src/hooks/books`, `src/hooks/users`, `src/hooks/auth`, `src/hooks/ai`, `src/hooks/common`).
+  - Integrated `@tanstack/react-query-devtools` for development debugging.
 - 🔐 **JWT & Role-Based Access Control (RBAC)**:
   - **👑 Admin**: Full system control, user & role management, background API imports, book CRUD.
   - **✍️ Author**: Create and edit owned book collection, upload & manage gallery photos.
@@ -34,6 +44,7 @@ Featuring Role-Based Access Control (RBAC), JWT Authentication, Multi-Image Book
 
 ### Frontend
 - **Framework**: React 18, Vite
+- **State & Server Management**: TanStack Query (`@tanstack/react-query`) & Devtools
 - **Styling**: Modern Glassmorphic Vanilla CSS
 - **Icons**: Lucide React
 - **HTTP Client**: Axios with JWT interceptors
@@ -41,9 +52,34 @@ Featuring Role-Based Access Control (RBAC), JWT Authentication, Multi-Image Book
 ### Backend
 - **Framework**: Python 3.14 / 3.10+, Django 6.0
 - **REST API**: Django Ninja (Fast OpenAPI / Swagger Framework)
+- **AI Integration**: Google GenAI SDK (`google-genai`), Gemini 2.0 / Flash Models
 - **Auth**: PyJWT (JSON Web Tokens)
 - **Database**: SQLite (development)
 - **Task Queue & Async Worker**: Redis, Django RQ (`rqworker`)
+
+---
+
+## 🔌 API Endpoints Reference
+
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | Public | Register a new user account (User/Author) |
+| `POST` | `/api/auth/login` | Public | Authenticate user and receive JWT token |
+| `GET` | `/api/auth/me` | JWT | Fetch current authenticated user profile |
+| `GET` | `/api/books/` | Optional JWT | List all books with filtering, searching & pagination |
+| `GET` | `/api/books/{id}` | Optional JWT | Retrieve single book details and gallery images |
+| `POST` | `/api/books/` | Admin / Author | Create a new book |
+| `PUT` | `/api/books/{id}` | Admin / Author | Update book details (Authors edit owned books only) |
+| `DELETE` | `/api/books/{id}` | Admin / Author | Delete a book (Authors delete owned books only) |
+| `POST` | `/api/books/{id}/images` | Admin / Author | Upload gallery photo for a book |
+| `DELETE` | `/api/books/{id}/images/{img_id}` | Admin / Author | Remove gallery photo from a book |
+| `POST` | `/api/books/import/` | Admin | Queue asynchronous OpenLibrary API import task |
+| `GET` | `/api/books/import/{job_id}/` | Admin | Check status of background import job |
+| `POST` | `/api/books/ai/chat` | JWT | Chat with the Google Gemini AI Library Assistant |
+| `GET` | `/api/users/` | Admin | List all registered users |
+| `POST` | `/api/users/` | Admin | Create new user account from admin panel |
+| `PUT` | `/api/users/{id}` | Admin | Update user details and role (`User`, `Author`, `Admin`) |
+| `DELETE` | `/api/users/{id}` | Admin | Delete user account (Admin cannot delete self) |
 
 ---
 
@@ -73,7 +109,7 @@ redis-cli ping
 
 ---
 
-### Step 2: Backend Setup (Django Ninja API)
+### Step 2: Backend Setup (Django Ninja API & AI Assistant)
 
 1. Open a terminal and navigate to the `backend/` directory:
    ```bash
@@ -91,12 +127,17 @@ redis-cli ping
    pip install -r requirements.txt
    ```
 
-4. Apply database migrations:
+4. Create a `.env` file in the `backend/` directory (optional for Gemini API Key):
+   ```env
+   GEMINI_API_KEY="your_actual_gemini_api_key_here"
+   ```
+
+5. Apply database migrations:
    ```bash
    python manage.py migrate
    ```
 
-5. Run the Django development server:
+6. Run the Django development server:
    ```bash
    python manage.py runserver
    ```
@@ -118,7 +159,7 @@ python manage.py rqworker default
 
 ---
 
-### Step 4: Frontend Setup (React + Vite)
+### Step 4: Frontend Setup (React + Vite + TanStack Query)
 
 Open a **third terminal tab/window** and navigate to the `frontend/` directory:
 
@@ -138,15 +179,15 @@ You can log in using these pre-configured roles or create new accounts:
 
 | Role | Username | Password | Permissions |
 | :--- | :--- | :--- | :--- |
-| **Admin** | `admin` | `admin123` | Full control, User Management, Dashboard, Import API, Book CRUD |
-| **Author** | `author1` | `author123` | Create & edit owned books, upload & manage gallery photos |
-| **User** | `user1` | `user123` | Read-only library collection view & details consultation |
+| **Admin** | `admin` | `admin123` | Full control, User Management, Dashboard, Import API, Book CRUD, AI Assistant |
+| **Author** | `author1` | `author123` | Create & edit owned books, upload & manage gallery photos, AI Assistant |
+| **User** | `user1` | `user123` | Read-only library collection view, details consultation, AI Assistant |
 
 ---
 
 ## 🧪 Running Unit Tests
 
-To run the backend test suite (19 unit tests covering Auth, RBAC, Gallery, CRUD):
+To run the backend test suite (23 unit tests covering Auth, RBAC, Gallery, AI Assistant, User Management, and OpenLibrary imports):
 
 ```bash
 cd backend
