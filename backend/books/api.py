@@ -320,15 +320,21 @@ def delete_book_image(request, book_id: int, image_id: int):
 
 @router.post(
     "/ai/chat/",
+    auth=JWTAuth(),
     operation_id="ai_chat_slash",
-    response={200: AIChatResponseSchema, 400: ErrorSchema},
+    response={200: AIChatResponseSchema, 400: ErrorSchema, 401: ErrorSchema},
 )
 @router.post(
     "/ai/chat",
+    auth=JWTAuth(),
     operation_id="ai_chat",
-    response={200: AIChatResponseSchema, 400: ErrorSchema},
+    response={200: AIChatResponseSchema, 400: ErrorSchema, 401: ErrorSchema},
 )
 def ai_chat(request, payload: AIChatRequestSchema):
+    user = request.auth
+    if not user or not user.is_authenticated:
+        return 401, {"detail": "Authentication required to use AI Assistant."}
+
     message = payload.message
     if not message or not message.strip():
         return 400, {"detail": "Message is required."}

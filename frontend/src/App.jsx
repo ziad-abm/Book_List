@@ -10,10 +10,12 @@ import Pagination from "./components/Pagination";
 import ConfirmDeleteModal from "./components/ConfirmDeleteModal";
 import ImportModal from "./components/ImportModal";
 import BookDetailsModal from "./components/BookDetailsModal";
+import AIAssistantWidget from "./components/AIAssistantWidget";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import DashboardPage from "./pages/DashboardPage";
 import UserManagementPage from "./pages/UserManagementPage";
+
 import AIAssistantPage from "./pages/AIAssistantPage";
 
 
@@ -491,9 +493,13 @@ function MainApp() {
           );
         }}
       />
+
+      {/* FLOATING BOTTOM-RIGHT AI ASSISTANT WIDGET */}
+      <AIAssistantWidget />
     </div>
   );
 }
+
 
 export default function App() {
   return (
