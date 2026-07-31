@@ -62,6 +62,8 @@ def get_assistant_response(message: str) -> str:
     )
 
 
+
+
     prompt = f"""You are the official AI Assistant for the Book List Library Application.
 Your ONLY purpose is to answer questions strictly related to this application, its book inventory, user roles, features, and OpenLibrary imports.
 

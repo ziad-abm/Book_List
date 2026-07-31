@@ -22,7 +22,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 DEBUG = os.getenv("DEBUG", "True").lower() == "true"
 
 
-ALLOWED_HOSTS = [
+ALLOWED_HOSTS = ["*"] if DEBUG else [
     host.strip()
     for host in os.getenv(
         "ALLOWED_HOSTS",
@@ -30,6 +30,7 @@ ALLOWED_HOSTS = [
     ).split(",")
     if host.strip()
 ]
+
 
 # INSTALLED APPS
 INSTALLED_APPS = [
