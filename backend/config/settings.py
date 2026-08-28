@@ -22,8 +22,10 @@ if env_path.exists():
 # SECURITY
 SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-development-secret-key")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 
 DEBUG = os.getenv("DEBUG", "True").lower() == "true"
+
 
 
 ALLOWED_HOSTS = ["*"] if DEBUG else [

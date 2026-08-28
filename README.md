@@ -1,21 +1,22 @@
 # 📚 Book List - Library Management System
 
-A modern, full-stack **Library Management Web Application** built with **React (Vite)**, **TanStack Query (React Query)**, **Django Ninja**, **Google Gemini API**, and **Redis/RQ Background Workers**.
+A modern, full-stack **Library Management Web Application** built with **React (Vite)**, **TanStack Query (React Query)**, **Django Ninja**, **Google Gemini & OpenRouter AI (with Tool Calling & Static Knowledge Base)**, and **Redis/RQ Background Workers**.
 
-Featuring Role-Based Access Control (RBAC), JWT Authentication, AI Assistant powered by Google Gemini API, Multi-Image Book Gallery with Carousels, Asynchronous OpenLibrary API Import, Admin System Dashboard, and User Management.
+Featuring Role-Based Access Control (RBAC), JWT Authentication, AI Assistant with Function Calling, Multi-Image Book Gallery with Carousels, Asynchronous OpenLibrary API Import, Admin System Dashboard, and User Management.
 
 ---
 
 ## 🌟 Key Features
 
 - 📖 **Complete CRUD Operations**: Create, view, edit, and delete books seamlessly.
-- 🤖 **AI Library Assistant (Google Gemini API)**:
+- 🤖 **AI Library Assistant (Tool Calling & Static Knowledge Base)**:
   - Floating bottom-right chat widget with welcome screen and 4 interactive suggestion cards.
-  - Answers questions about books, authors, categories, prices, read status, user roles, and OpenLibrary imports.
-  - Analyzes live Django ORM database context to generate dynamic responses.
-  - Strict domain boundary enforcement with exact refusal for off-topic questions.
-  - Intelligent local fallback engine for rate-limited free tier keys.
-  - JWT Authentication required to chat.
+  - **Static Knowledge Base**: Uses cached application documentation (`app_knowledge.md`) for general questions (features, roles, permissions, OpenLibrary import, architecture, FAQ) without querying the database.
+  - **Dynamic AI Tools**: Invokes 7 read-only Django ORM tools for live database queries (searching books, filtering by category/author, reading catalog statistics, retrieving book details, checking read/unread status).
+  - **Dual Engine / Multi-Model Support**: Google Gemini API (`gemini-flash-latest`) and OpenRouter multi-model tool calling (`openrouter/auto`, `llama-3.3-70b`, `deepseek-r1`).
+  - **Rate-Limit Resilience**: Intelligent local ORM fallback engine that reuses AI tools directly when API quotas are exceeded.
+  - **Strict Domain Boundary**: Refuses off-topic questions with exact standard refusal: `"I can only answer questions related to this Book List application."`
+  - **Security**: Strict JWT authentication required to chat; read-only data access with zero raw SQL execution.
 - ⚡ **TanStack Query (React Query) Integration**:
   - Clean custom hook structure (`src/hooks/books`, `src/hooks/users`, `src/hooks/auth`, `src/hooks/ai`, `src/hooks/common`).
   - Integrated `@tanstack/react-query-devtools` for development debugging.
@@ -40,6 +41,54 @@ Featuring Role-Based Access Control (RBAC), JWT Authentication, AI Assistant pow
 
 ---
 
+## 🧠 AI Assistant Architecture & Tool Calling
+
+### Architecture Diagram
+
+```
+User (React Widget)
+       ↓  POST /api/books/ai/chat (JWT Auth)
+Django Ninja API (api.py)
+       ↓
+assistant.py (get_assistant_response)
+       ├── 📖 Static Knowledge Base (knowledge_base.py → app_knowledge.md)
+       │      └── Answers: Roles, Permissions, Features, OpenLibrary, FAQ
+       │
+       └── 🛠️ AI Tools Engine (ai_tools.py)
+              │   Called via Gemini / OpenRouter Function Calling
+              ↓
+           Django ORM
+              ↓
+           SQLite Database
+```
+
+### Available AI Tools (`backend/books/services/ai_tools.py`)
+
+| Tool Name | Parameters | Description |
+| :--- | :--- | :--- |
+| `search_books` | `query: str` | Search books by keyword in title, author, category, or description |
+| `get_book` | `book_id: int` | Retrieve detailed information about a single book by ID |
+| `get_book_statistics` | *None* | Get total books count, read/unread counts, categories list, and authors |
+| `get_books_by_category` | `category: str` | Filter books by category name (e.g. 'Computer Science', 'Fiction') |
+| `get_books_by_author` | `author: str` | Filter books by author name (e.g. 'Mark Lutz', 'Alex Chen') |
+| `get_read_books` | *None* | Retrieve books marked as read (`is_read=True`) |
+| `get_unread_books` | *None* | Retrieve books marked as unread (`is_read=False`) |
+
+### Separation: Static Knowledge Base vs Dynamic Data
+
+- **Static Knowledge Base (`app_knowledge.md`)**: Contains immutable application documentation (architecture, features, roles, permissions, OpenLibrary import, FAQ). Loaded and cached in memory by `knowledge_base.py`.
+- **Dynamic Database Data (`ai_tools.py`)**: The prompt no longer dumps the entire SQLite database into context. Instead, the AI agent dynamically invokes tool functions only when it needs live database data.
+
+### How to Add a New AI Tool
+1. Define the tool function in `backend/books/services/ai_tools.py` using Django ORM and type annotations.
+2. Add the function to `ALL_AI_TOOLS` and `OPENROUTER_TOOL_DEFINITIONS`.
+3. Add a unit test in `backend/books/tests.py`.
+
+### How to Update the Knowledge Base
+Edit `backend/books/knowledge/app_knowledge.md`. The service will automatically load the updated content.
+
+---
+
 ## 🛠️ Technology Stack
 
 ### Frontend
@@ -52,7 +101,7 @@ Featuring Role-Based Access Control (RBAC), JWT Authentication, AI Assistant pow
 ### Backend
 - **Framework**: Python 3.14 / 3.10+, Django 6.0
 - **REST API**: Django Ninja (Fast OpenAPI / Swagger Framework)
-- **AI Integration**: Google GenAI SDK (`google-genai`), Gemini 2.0 / Flash Models
+- **AI Integration**: Google GenAI SDK (`google-genai`), OpenRouter Multi-Model API
 - **Auth**: PyJWT (JSON Web Tokens)
 - **Database**: SQLite (development)
 - **Task Queue & Async Worker**: Redis, Django RQ (`rqworker`)
@@ -75,7 +124,7 @@ Featuring Role-Based Access Control (RBAC), JWT Authentication, AI Assistant pow
 | `DELETE` | `/api/books/{id}/images/{img_id}` | Admin / Author | Remove gallery photo from a book |
 | `POST` | `/api/books/import/` | Admin | Queue asynchronous OpenLibrary API import task |
 | `GET` | `/api/books/import/{job_id}/` | Admin | Check status of background import job |
-| `POST` | `/api/books/ai/chat` | JWT | Chat with the Google Gemini AI Library Assistant |
+| `POST` | `/api/books/ai/chat` | JWT | Chat with the AI Library Assistant (Tool calling & KB) |
 | `GET` | `/api/users/` | Admin | List all registered users |
 | `POST` | `/api/users/` | Admin | Create new user account from admin panel |
 | `PUT` | `/api/users/{id}` | Admin | Update user details and role (`User`, `Author`, `Admin`) |
@@ -95,8 +144,6 @@ Ensure you have the following installed on your system:
 ---
 
 ### Step 1: Start Redis Server
-
-Start your local Redis service required for background worker tasks:
 
 ```bash
 # Ubuntu/Debian Linux:
@@ -127,9 +174,10 @@ redis-cli ping
    pip install -r requirements.txt
    ```
 
-4. Create a `.env` file in the `backend/` directory (optional for Gemini API Key):
+4. Create a `.env` file in the `backend/` directory (optional for Gemini / OpenRouter API Keys):
    ```env
    GEMINI_API_KEY="your_actual_gemini_api_key_here"
+   OPENROUTER_API_KEY="your_actual_openrouter_api_key_here"
    ```
 
 5. Apply database migrations:
@@ -175,8 +223,6 @@ npm run dev
 
 ## 🔑 Demo Accounts Credentials
 
-You can log in using these pre-configured roles or create new accounts:
-
 | Role | Username | Password | Permissions |
 | :--- | :--- | :--- | :--- |
 | **Admin** | `admin` | `admin123` | Full control, User Management, Dashboard, Import API, Book CRUD, AI Assistant |
@@ -187,7 +233,7 @@ You can log in using these pre-configured roles or create new accounts:
 
 ## 🧪 Running Unit Tests
 
-To run the backend test suite (23 unit tests covering Auth, RBAC, Gallery, AI Assistant, User Management, and OpenLibrary imports):
+To run the full backend test suite (**39 unit tests** covering Auth, RBAC, Gallery, AI Tools, Knowledge Base, User Management, and OpenLibrary imports):
 
 ```bash
 cd backend
